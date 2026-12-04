@@ -53,7 +53,7 @@ static void build()
     v.clear();
     for (auto& i : PequodNative::all())
     {
-        if (i.instrument) continue;
+        if (i.instrument || i.retired) continue;
         const int g = StudioPlugins::groupOf (i.name, i.vendor);
         if (g >= 0) v.push_back (entryFor (PequodNative::describe (i), g, true, PequodNative::idPrefix + i.classId));
     }

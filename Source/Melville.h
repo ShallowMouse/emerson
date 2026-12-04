@@ -15,5 +15,7 @@ namespace melville
     inline bool isHosted() noexcept { return false; }
     inline bool attach (juce::AudioDeviceManager&, const char*) { return false; }
     inline std::unique_ptr<juce::Component> midiInputsPanel (juce::AudioDeviceManager&) { return {}; }
+    /** Multicore audio is MELVILLE's: on its own, one after another. */
+    template <typename F> inline void forEachParallel (int n, F&& f) noexcept { for (int i = 0; i < n; ++i) f (i); }
 }
 #endif

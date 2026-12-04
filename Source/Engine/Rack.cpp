@@ -1,4 +1,5 @@
 #include "Rack.h"
+#include "../Melville.h"     // (melville::forEachParallel: multicore inside MELVILLE)
 
 namespace emerson
 {
@@ -272,10 +273,12 @@ void Rack::process (const IO& io) noexcept
     const int n = juce::jmin (io.numSamples, maxBlock);
     juce::ScopedNoDenormals noDenormals;
 
-    // ---- tracks
+    // ---- each track, then each return and the mix: none depends on another, so with MELVILLE's
+    // multicore option on they share the cores (off, or on its own, one after another as before)
     const int numTracks = juce::jlimit (0, maxTracks, io.numTracks);
-    for (int t = 0; t < numTracks; ++t)
+    auto track = [&] (int t)
     {
+        juce::ScopedNoDenormals nd;
         auto& rc = r->tracks[(size_t) t];
         auto* x = rc.buf.getWritePointer (0);
         if (io.trackIn != nullptr && io.trackIn[t] != nullptr) juce::FloatVectorOperations::copy (x, io.trackIn[t], n);
@@ -288,11 +291,11 @@ void Rack::process (const IO& io) noexcept
         meter (rc.chain->peakOut, peakOf (x, n));
 
         if (io.trackOut != nullptr && io.trackOut[t] != nullptr) juce::FloatVectorOperations::copy (io.trackOut[t], x, n);
-    }
+    };
 
-    // ---- stereo chains
     auto stereo = [n] (RChain& rc, const float* const* in, float* const* out)
     {
+        juce::ScopedNoDenormals nd;
         auto* const* ch = rc.buf.getArrayOfWritePointers();
         for (int c = 0; c < 2; ++c)
             if (in[c] != nullptr) juce::FloatVectorOperations::copy (ch[c], in[c], n);
@@ -307,9 +310,12 @@ void Rack::process (const IO& io) noexcept
             if (out[c] != nullptr) juce::FloatVectorOperations::copy (out[c], ch[c], n);
     };
 
-    for (int i = 0; i < numReturns; ++i)
-        stereo (r->returns[i], io.sends[i], io.returnsOut[i]);
-    stereo (r->mix, io.mixIn, io.mixOut);
+    melville::forEachParallel (numTracks + numReturns + 1, [&] (int k)
+    {
+        if (k < numTracks) track (k);
+        else if (k < numTracks + numReturns) stereo (r->returns[k - numTracks], io.sends[k - numTracks], io.returnsOut[k - numTracks]);
+        else stereo (r->mix, io.mixIn, io.mixOut);
+    });
 
     inUse.store (nullptr);
 }
